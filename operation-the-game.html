@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPERATION · THE GAME</title>
+<style>
+:root { --bg:#14161a; --panel:#1f232a; --ink:#f1e9d2; --accent:#ffcc33; --red:#ff4a3d; --dim:#9aa3ad; --line:#3a414b; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+  font-family:"Segoe UI", system-ui, sans-serif; font-size:22px; overflow:hidden; user-select:none; }
+#app { display:flex; flex-direction:column; height:100%; }
+#hud { display:flex; align-items:center; gap:26px; padding:10px 20px; background:var(--panel);
+  border-bottom:2px solid #000; flex-wrap:wrap; }
+h1 { margin:0; font-size:30px; letter-spacing:2px; color:var(--accent); font-weight:800; white-space:nowrap; }
+h1 i { font-size:20px; color:var(--dim); font-weight:400; letter-spacing:0; }
+.group { display:flex; gap:8px; align-items:center; }
+.label { color:var(--dim); font-size:20px; }
+button { font:inherit; font-size:20px; padding:6px 14px; background:#2c323b; color:var(--ink);
+  border:2px solid var(--line); border-radius:8px; cursor:pointer; }
+button:hover { border-color:var(--accent); }
+button.on { background:var(--accent); color:#111; border-color:var(--accent); }
+.stat { white-space:nowrap; } .stat b { color:var(--accent); font-variant-numeric:tabular-nums; }
+#stamina { width:170px; height:20px; background:#000; border:2px solid var(--line); border-radius:10px; overflow:hidden; }
+#stamina div { height:100%; width:100%; background:#4fd1c5; }
+#stamina.gasp div { background:var(--red); }
+#stage { flex:1; position:relative; min-height:0; }
+canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+#status { padding:8px 20px; background:var(--panel); border-top:2px solid #000; min-height:32px; font-size:22px; }
+.overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  background:rgba(10,12,15,.72); z-index:5; }
+.overlay.hidden { display:none; }
+.card { background:var(--panel); border:3px solid var(--accent); border-radius:16px; padding:28px 36px;
+  max-width:980px; line-height:1.45; box-shadow:0 20px 60px rgba(0,0,0,.6); }
+.card h2 { margin:0 0 12px; color:var(--accent); font-size:34px; }
+.card table { border-collapse:collapse; margin:10px 0 18px; }
+.card td { padding:4px 18px 4px 0; vertical-align:top; }
+.card td:first-child { color:var(--accent); white-space:nowrap; font-weight:600; }
+.card p { margin:8px 0; }
+.card .big { font-size:28px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud">
+    <h1>OPERATION <span style="color:var(--ink)">· the game</span> &nbsp;<i>v001.0</i></h1>
+    <div class="group"><span class="label">Level</span><span id="levels" class="group"></span></div>
+    <div class="group"><button id="btnNew">New game</button><button id="btnHelp">Help</button>
+      <button id="btnSound" class="on">Sound</button><button id="btnHum" class="on">Hum</button></div>
+    <div class="stat">Score <b id="sScore">0</b></div>
+    <div class="stat">Touches <b id="sTouches">0</b></div>
+    <div class="stat">Time <b id="sTime">0.0</b></div>
+    <div class="stat">Parts <b id="sParts">0/0</b></div>
+    <div class="group"><span class="label">Breath</span><div id="stamina"><div></div></div></div>
+  </div>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="help" class="overlay">
+      <div class="card">
+        <h2>Steady hands, doctor.</h2>
+        <p>Put every part back into its cavity without touching the metal rim or the walls.
+           The cavities narrow as they get deeper: the last millimetres are the hardest.</p>
+        <table>
+          <tr><td>Left click on a part</td><td>pick it up with the tweezers</td></tr>
+          <tr><td>Move the mouse</td><td>carry it (your hand shakes, the tweezers have inertia)</td></tr>
+          <tr><td>Wheel &nbsp;/&nbsp; Q E</td><td>rotate (Shift + wheel: fine steps)</td></tr>
+          <tr><td>Hold left button &nbsp;/&nbsp; S</td><td>lower the part (into the cavity)</td></tr>
+          <tr><td>Hold right button &nbsp;/&nbsp; W</td><td>raise the part</td></tr>
+          <tr><td>Hold Space</td><td>hold your breath: much steadier, but only for a few seconds</td></tr>
+          <tr><td>Esc</td><td>put the part back in the tray</td></tr>
+          <tr><td>H &nbsp; D &nbsp; N &nbsp; M</td><td>help &nbsp;·&nbsp; debug readout &nbsp;·&nbsp; new game &nbsp;·&nbsp; sound on/off</td></tr>
+        </table>
+        <p>The hum rises as you get close to a wall. Sparks mean you are a hair away. BZZZT means you touched.</p>
+        <p style="text-align:right;margin-top:18px"><button id="btnStart" class="on">Start operating</button></p>
+      </div>
+    </div>
+    <div id="banner" class="overlay hidden">
+      <div class="card" style="text-align:center">
+        <h2>OPERATION COMPLETE</h2>
+        <p class="big" id="bannerText"></p>
+        <p><button id="btnAgain" class="on">Play again</button></p>
+      </div>
+    </div>
+  </div>
+  <div id="status">Pick a part from the tray.</div>
+</div>
+
+<script>
+'use strict';
+/* =========================================================
+   CONFIG
+   All tuning values live here. Lengths are in board units
+   (the built-in board is 1200 x 900 units).
+   ========================================================= */
+const VERSION = 'v001.0';
+const WORLD = { w: 1600, h: 900, boardW: 1200, boardH: 900 };
+
+const CONFIG = {
+  gridRes: 0.5,            // board units per distance-field cell
+  sampleSpacing: 1.5,      // spacing of the contact points along a part's outline
+  rimWidth: 4.5,           // width of the metal rim drawn around each cavity
+  defaultClearance: 3,     // gap left around a part at the bottom of its cavity (Resident level)
+  defaultMargin: 9,        // gap around a part at the rim of its cavity (taper + clearance)
+  physicsHz: 240,
+
+  liftSpeed: 1.4,          // height units per second above the board (1 = carried, 0 = board surface)
+  raiseInCavity: 1.5,      // raising inside a cavity, relative to the lowering speed
+  popHeight: 0.35,         // height the part jumps to after a touch
+  touchCooldown: 0.6,      // seconds after a touch before you can lower again
+  keyRotateSpeed: 1.6,     // radians per second with Q / E
+  wheelStepDeg: 5, wheelFineStepDeg: 1,
+
+  angleTremor: 0.006,      // radians of rotation tremor per unit of tremor amplitude
+  fatigueSeconds: 25,      // holding a part this long adds fatigueGain to the tremor
+  fatigueMax: 1.5, fatigueGain: 0.5,
+  stressGain: 0.8, stressDecay: 3,  // each touch adds 1 stress, decaying with this time constant
+  proxGain: 0.4, proxRange: 4,      // nervousness when close to a wall (gap below proxRange)
+  breathSeconds: 3,        // a full breath lasts this long
+  breathFactor: 0.3,       // tremor multiplier while holding the breath
+  breathMinStart: 0.15,    // stamina needed to start holding the breath
+  staminaRecover: 0.12,    // stamina per second while breathing normally
+  gaspSeconds: 1.5, gaspFactor: 1.8, // running out of breath: shakier for a while
+
+  sparkGap: 0.5,           // sparks when the gap gets below this
+  touchPenalty: 25, placePoints: 100, parSecondsPerPart: 20,
+};
+
+// Levels change the hand, the tool and the clearance; boards stay the same.
+const LEVELS = [
+  { name: 'Intern',   tremor: 1.2, clearanceMul: 1.5,  springHz: 7.0, damping: 0.75, descendSeconds: 2.2, mult: 1 },
+  { name: 'Resident', tremor: 1.8, clearanceMul: 1.0,  springHz: 5.5, damping: 0.60, descendSeconds: 2.8, mult: 1.5 },
+  { name: 'Surgeon',  tremor: 2.4, clearanceMul: 0.75, springHz: 4.5, damping: 0.50, descendSeconds: 3.4, mult: 2 },
+  { name: 'Chief',    tremor: 3.0, clearanceMul: 0.55, springHz: 3.6, damping: 0.42, descendSeconds: 4.0, mult: 3 },
+];
+
+/* =========================================================
+   GEOMETRY
+   ========================================================= */
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  return a / 2;
+}
+
+function polygonCentroid(pts) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const f = pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    a += f; cx += (pts[j][0] + pts[i][0]) * f; cy += (pts[j][1] + pts[i][1]) * f;
+  }
+  return [cx / (3 * a), cy / (3 * a)];
+}
+
+function polygonBBox(pts) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return { x0, y0, x1, y1 };
+}
+
+function pointInPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// Points along a closed polygon, evenly spaced.
+function resampleClosed(pts, spacing) {
+  const out = [];
+  let carry = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length];
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    let d = carry;
+    while (d < len) { const t = d / len; out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]); d += spacing; }
+    carry = d - len;
+  }
+  return out;
+}
+
+const rotate = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+
+/* =========================================================
+   SHAPES  (outlines of the parts, in board units)
+   ========================================================= */
+function shapeHeart(cx, cy, size, n = 160) {
+  const k = size / 34, pts = [];
+  for (let i = 0; i < n; i++) {
+    const t = 2 * Math.PI * i / n;
+    const x = 16 * Math.sin(t) ** 3;
+    const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    pts.push([cx + x * k, cy - (y + 2.65) * k]);
+  }
+  return pts;
+}
+
+function shapeGear(cx, cy, rOut, rIn, teeth) {
+  const prof = [[0, rIn], [0.09, rIn], [0.2, rIn], [0.32, rOut], [0.42, rOut], [0.5, rOut],
+                [0.58, rOut], [0.68, rOut], [0.8, rIn], [0.9, rIn]];
+  const pts = [], step = 2 * Math.PI / teeth;
+  for (let i = 0; i < teeth; i++)
+    for (const [u, r] of prof) { const a = (i + u) * step - Math.PI / 2; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+  return pts;
+}
+
+function shapeBolt(cx, cy, h) {
+  const n = [[0.15, -0.5], [0.55, -0.5], [0.25, -0.08], [0.5, -0.08], [-0.25, 0.5], [-0.02, 0.05], [-0.28, 0.05]];
+  return n.map(([x, y]) => [cx + (x - 0.135) * h, cy + y * h]);
+}
+
+function arcPts(out, cx, cy, r, a0, a1, n) {
+  for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+}
+
+function shapeBattery(cx, cy, w, h, r = 7) {
+  const x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2, pts = [];
+  pts.push([x0 + r, y0], [cx - 10, y0], [cx - 10, y0 - 12], [cx + 10, y0 - 12], [cx + 10, y0], [x1 - r, y0]);
+  arcPts(pts, x1 - r, y0 + r, r, -Math.PI / 2, 0, 6);
+  arcPts(pts, x1 - r, y1 - r, r, 0, Math.PI / 2, 6);
+  arcPts(pts, x0 + r, y1 - r, r, Math.PI / 2, Math.PI, 6);
+  arcPts(pts, x0 + r, y0 + r, r, Math.PI, 1.5 * Math.PI, 6);
+  return pts;
+}
+
+// Open-end wrench, vertical, head on top.
+function shapeWrench(cx, cy, s) {
+  const R = 34, hc = -70, pts = [];
+  const head = (a) => [R * Math.cos(a), hc + R * Math.sin(a)];
+  const aRight = Math.asin(Math.sqrt(R * R - 144) / R);       // where the handle meets the head
+  const aSlot = -Math.asin(Math.sqrt(R * R - 169) / R);       // where the slot cuts the head
+  for (let i = 0; i <= 18; i++) pts.push(head(aRight + (aSlot - aRight) * i / 18));
+  pts.push([13, -75], [-13, -75]);
+  const bL = Math.PI - aSlot, eL = Math.PI - aRight;
+  for (let i = 0; i <= 18; i++) pts.push(head(bL + (eL - bL) * i / 18));
+  pts.push([-12, 85]);
+  for (let i = 1; i < 12; i++) { const a = Math.PI - Math.PI * i / 12; pts.push([12 * Math.cos(a), 85 + 12 * Math.sin(a)]); }
+  pts.push([12, 85]);
+  return pts.map(([x, y]) => [cx + x * s, cy + y * s]);
+}
+
+/* =========================================================
+   DISTANCE FIELD
+   Signed distance to a part's outline: positive inside the
+   part, negative outside. The cavity is the part grown by its
+   margin L, so cavity distance = field + L.
+   ========================================================= */
+function rasterizePolygon(pts, x0, y0, res, cols, rows) {
+  const mask = new Uint8Array(cols * rows);
+  const xs = [];
+  for (let j = 0; j < rows; j++) {
+    const y = y0 + (j + 0.5) * res;
+    xs.length = 0;
+    for (let i = 0, k = pts.length - 1; i < pts.length; k = i++) {
+      const [xa, ya] = pts[k], [xb, yb] = pts[i];
+      if ((ya <= y && yb > y) || (yb <= y && ya > y)) xs.push(xa + (y - ya) * (xb - xa) / (yb - ya));
+    }
+    xs.sort((a, b) => a - b);
+    for (let p = 0; p + 1 < xs.length; p += 2) {
+      const i0 = Math.max(0, Math.ceil((xs[p] - x0) / res - 0.5));
+      const i1 = Math.min(cols - 1, Math.floor((xs[p + 1] - x0) / res - 0.5));
+      for (let i = i0; i <= i1; i++) mask[j * cols + i] = 1;
+    }
+  }
+  return mask;
+}
+
+function edt1d(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -1e30; z[1] = 1e30;
+  for (let q = 1; q < n; q++) {
+    let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+    while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+    k++; v[k] = q; z[k] = s; z[k + 1] = 1e30;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const dq = q - v[k]; d[q] = dq * dq + f[v[k]]; }
+}
+
+// Squared distance (in cells) from every cell to the nearest cell where feature(cell) is true.
+function edt2d(mask, featureValue, cols, rows) {
+  const n = Math.max(cols, rows);
+  const out = new Float64Array(cols * rows);
+  const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let i = 0; i < cols * rows; i++) out[i] = mask[i] === featureValue ? 0 : 1e20;
+  for (let x = 0; x < cols; x++) {
+    for (let y = 0; y < rows; y++) f[y] = out[y * cols + x];
+    edt1d(f, rows, d, v, z);
+    for (let y = 0; y < rows; y++) out[y * cols + x] = d[y];
+  }
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) f[x] = out[y * cols + x];
+    edt1d(f, cols, d, v, z);
+    for (let x = 0; x < cols; x++) out[y * cols + x] = d[x];
+  }
+  return out;
+}
+
+// Exact distance from (x, y) to the nearest edge of a closed polygon.
+function distanceToPolygon(x, y, pts) {
+  let m = Infinity;
+  for (let a = 0, c = pts.length - 1; a < pts.length; c = a++) {
+    const ax = pts[c][0], ay = pts[c][1], bx = pts[a][0] - ax, by = pts[a][1] - ay;
+    const t = clamp(((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by || 1), 0, 1);
+    const dx = x - ax - bx * t, dy = y - ay - by * t, q = dx * dx + dy * dy;
+    if (q < m) m = q;
+  }
+  return Math.sqrt(m);
+}
+
+// The raster transform is fast but off by up to half a unit at sharp corners,
+// so inside the band where contacts happen (-band .. +2) the distance is exact.
+function buildField(pts, bounds, res, band = Infinity) {
+  const cols = Math.ceil((bounds.x1 - bounds.x0) / res), rows = Math.ceil((bounds.y1 - bounds.y0) / res);
+  const mask = rasterizePolygon(pts, bounds.x0, bounds.y0, res, cols, rows);
+  const toInside = edt2d(mask, 1, cols, rows), toOutside = edt2d(mask, 0, cols, rows);
+  const data = new Float32Array(cols * rows);
+  for (let j = 0, i = 0; j < rows; j++) {
+    for (let c = 0; c < cols; c++, i++) {
+      let d = mask[i] ? (Math.sqrt(toOutside[i]) - 0.5) * res : -(Math.sqrt(toInside[i]) - 0.5) * res;
+      if (d > -band - 1 && d < 2) {
+        const e = distanceToPolygon(bounds.x0 + (c + 0.5) * res, bounds.y0 + (j + 0.5) * res, pts);
+        d = mask[i] ? e : -e;
+      }
+      data[i] = d;
+    }
+  }
+  return { x0: bounds.x0, y0: bounds.y0, res, cols, rows, data };
+}
+
+// Bilinear lookup; outside the grid the distance keeps growing.
+function sampleField(f, x, y) {
+  let u = (x - f.x0) / f.res - 0.5, v = (y - f.y0) / f.res - 0.5, extra = 0;
+  const mu = f.cols - 1, mv = f.rows - 1;
+  if (u < 0 || v < 0 || u > mu || v > mv) {
+    const cu = clamp(u, 0, mu), cv = clamp(v, 0, mv);
+    extra = Math.hypot(u - cu, v - cv) * f.res; u = cu; v = cv;
+  }
+  const i0 = Math.min(Math.floor(u), mu - 1), j0 = Math.min(Math.floor(v), mv - 1);
+  const fu = u - i0, fv = v - j0, d = f.data, c = f.cols, k = j0 * c + i0;
+  const a = d[k] + (d[k + 1] - d[k]) * fu, b = d[k + c] + (d[k + c + 1] - d[k + c]) * fu;
+  return a + (b - a) * fv - extra;
+}
+
+/* =========================================================
+   BOARDS
+   A board is a picture plus a list of parts. Each part is the
+   outline of an object in the picture; its cavity is that
+   outline grown by the part's margin.
+   ========================================================= */
+function makeRobotBoardDef() {
+  return {
+    name: 'Unit 7',
+    picture: 'procedural:robot',
+    width: 1200, height: 900,
+    parts: [
+      { id: 'heart',   name: 'Love pump',     outline: shapeHeart(500, 380, 110),      tray: [1310, 200] },
+      { id: 'gear',    name: 'Drive gear',    outline: shapeGear(700, 385, 62, 48, 10), tray: [1495, 205] },
+      { id: 'bolt',    name: 'Spark of life', outline: shapeBolt(600, 532, 135),        tray: [1310, 460] },
+      { id: 'battery', name: 'Power cell',    outline: shapeBattery(335, 440, 54, 120), tray: [1310, 720] },
+      { id: 'wrench',  name: 'Spare wrench',  outline: shapeWrench(700, 742, 0.9),      tray: [1495, 540] },
+    ],
+  };
+}
+
+function buildPart(def) {
+  const centroid = polygonCentroid(def.outline);
+  const bbox = polygonBBox(def.outline);
+  const L = def.margin ?? CONFIG.defaultMargin;
+  const pad = L + CONFIG.rimWidth + 8;
+  const field = buildField(def.outline,
+    { x0: bbox.x0 - pad, y0: bbox.y0 - pad, x1: bbox.x1 + pad, y1: bbox.y1 + pad }, CONFIG.gridRes, pad);
+  const samples = resampleClosed(def.outline, CONFIG.sampleSpacing).map(([x, y]) => [x - centroid[0], y - centroid[1]]);
+  return { id: def.id, name: def.name, outline: def.outline, trayPos: def.tray.slice(),
+           clearance: def.clearance ?? CONFIG.defaultClearance, L, centroid, bbox, field, samples };
+}
+
+function buildBoard(def) {
+  return { name: def.name, picture: def.picture, width: def.width, height: def.height, parts: def.parts.map(buildPart) };
+}
+
+// Clearance and taper of a cavity at a level.
+function cavityProfile(part, level) {
+  const clearance = part.clearance * level.clearanceMul;
+  return { clearance, taper: Math.max(0, part.L - clearance) };
+}
+
+// Smallest gap between the part (at pose pos/ang) and the walls of cavity `cav` at depth 0..1.
+function minGap(cav, part, pos, ang, depth, level) {
+  const { taper } = cavityProfile(cav, level);
+  const off = cav.L - taper * depth, cs = Math.cos(ang), sn = Math.sin(ang);
+  let min = Infinity, mx = 0, my = 0;
+  for (const [qx, qy] of part.samples) {
+    const x = pos[0] + cs * qx - sn * qy, y = pos[1] + sn * qx + cs * qy;
+    const g = sampleField(cav.field, x, y) + off;
+    if (g < min) { min = g; mx = x; my = y; }
+  }
+  return { gap: min, at: [mx, my] };
+}
+
+function pointInPart(part, pos, ang, x, y) {
+  const [qx, qy] = rotate(x - pos[0], y - pos[1], -ang);
+  return pointInPolygon(qx + part.centroid[0], qy + part.centroid[1], part.outline);
+}
+
+/* =========================================================
+   HAND TREMOR
+   Smooth pseudo-noise: a sum of sines at unrelated frequencies,
+   from slow drift to physiological tremor. RMS about 0.6.
+   ========================================================= */
+const TREMOR_WAVES = [ // [Hz, weight, phase x, phase y]
+  [0.37, 0.55, 0.3, 2.1], [1.13, 0.60, 1.7, 0.4], [2.71, 0.50, 4.2, 3.3], [4.93, 0.38, 2.9, 5.6], [8.3, 0.22, 0.8, 1.9],
+];
+function tremorNoise(t) {
+  let x = 0, y = 0, a = 0;
+  for (const [f, w, px, py] of TREMOR_WAVES) {
+    x += w * Math.sin(2 * Math.PI * f * t + px);
+    y += w * Math.sin(2 * Math.PI * f * 1.071 * t + py);
+    a += w * Math.sin(2 * Math.PI * f * 0.93 * t + px + py);
+  }
+  return [x * 0.8, y * 0.8, a * 0.8];
+}
+
+/* =========================================================
+   GAME LOGIC  (no DOM here: the tests drive it directly)
+   Height s: 1 = carried, 0 = board surface, -1 = cavity bottom.
+   ========================================================= */
+function createGame(board, levelIndex, rng = Math.random) {
+  return {
+    board, levelIndex, level: LEVELS[levelIndex], tremorScale: 1,
+    t: 0, elapsed: 0, started: false, finished: false,
+    score: 0, touches: 0, placed: new Set(),
+    tray: board.parts.map(p => ({ part: p, pos: p.trayPos.slice(), ang: (rng() * 2 - 1) * Math.PI })),
+    held: null, stamina: 1, breathing: false, gasp: 0, stress: 0, tremorAmp: 0,
+    events: [],
+  };
+}
+
+function trayPartAt(g, x, y) {
+  for (let i = g.tray.length - 1; i >= 0; i--) if (pointInPart(g.tray[i].part, g.tray[i].pos, g.tray[i].ang, x, y)) return g.tray[i];
+  return null;
+}
+
+function grabPart(g, item, cursor) {
+  g.tray.splice(g.tray.indexOf(item), 1);
+  const grip = rotate(cursor[0] - item.pos[0], cursor[1] - item.pos[1], -item.ang); // grip point, part-local
+  g.held = { part: item.part, pos: item.pos.slice(), vel: [0, 0], ang: item.ang, angVel: 0, targetAng: item.ang,
+             s: 1, grip, inCav: null, gap: null, gapAt: null, cooldown: 0, holdTime: 0 };
+  g.started = true;
+}
+
+function returnToTray(g) {
+  const h = g.held; if (!h) return;
+  g.tray.push({ part: h.part, pos: h.part.trayPos.slice(), ang: h.ang });
+  g.held = null;
+}
+
+function cavityUnder(g, x, y) {
+  for (const p of g.board.parts) if (!g.placed.has(p.id) && sampleField(p.field, x, y) + p.L > 0) return p;
+  return null;
+}
+
+function popOut(g, h) {
+  h.s = CONFIG.popHeight; h.inCav = null; h.gap = null; h.cooldown = CONFIG.touchCooldown;
+}
+
+function touch(g, at) {
+  g.touches++; g.score -= CONFIG.touchPenalty; g.stress += 1;
+  popOut(g, g.held);
+  g.events.push({ type: 'touch', at });
+}
+
+function seat(g) {
+  const h = g.held;
+  g.placed.add(h.part.id);
+  g.score += Math.round(CONFIG.placePoints * g.level.mult);
+  g.held = null;
+  g.events.push({ type: 'seat', part: h.part });
+  if (g.placed.size === g.board.parts.length) {
+    g.finished = true;
+    const bonus = Math.max(0, Math.round((CONFIG.parSecondsPerPart * g.board.parts.length - g.elapsed) * g.level.mult));
+    g.score += bonus;
+    g.events.push({ type: 'finish', bonus });
+  }
+}
+
+function stepGame(g, input, dt) {
+  g.t += dt;
+  if (g.started && !g.finished) g.elapsed += dt;
+  g.stress *= Math.exp(-dt / CONFIG.stressDecay);
+
+  // breath
+  if (g.gasp > 0) g.gasp = Math.max(0, g.gasp - dt);
+  if (input.breath && g.held && g.gasp === 0 && (g.breathing || g.stamina > CONFIG.breathMinStart)) {
+    g.breathing = true;
+    g.stamina -= dt / CONFIG.breathSeconds;
+    if (g.stamina <= 0) { g.stamina = 0; g.breathing = false; g.gasp = CONFIG.gaspSeconds; g.events.push({ type: 'gasp' }); }
+  } else {
+    g.breathing = false;
+    g.stamina = Math.min(1, g.stamina + dt * CONFIG.staminaRecover);
+  }
+
+  const h = g.held;
+  if (!h) { g.tremorAmp = 0; return; }
+  const L = g.level;
+  h.holdTime += dt;
+
+  // tremor amplitude
+  const fatigue = Math.min(CONFIG.fatigueMax, h.holdTime / CONFIG.fatigueSeconds);
+  const prox = h.gap == null ? 0 : clamp(1 - h.gap / CONFIG.proxRange, 0, 1);
+  let A = L.tremor * g.tremorScale *
+    (1 + CONFIG.fatigueGain * fatigue + CONFIG.stressGain * Math.min(g.stress, 2) + CONFIG.proxGain * prox);
+  if (g.breathing) A *= CONFIG.breathFactor; else if (g.gasp > 0) A *= CONFIG.gaspFactor;
+  g.tremorAmp = A;
+  const n = tremorNoise(g.t);
+
+  // rotation (spring towards the shaky target angle)
+  if (input.rotate) h.targetAng += input.rotate * CONFIG.keyRotateSpeed * dt;
+  const w = 2 * Math.PI * L.springHz;
+  const ta = h.targetAng + A * CONFIG.angleTremor * n[2];
+  h.angVel += (w * w * (ta - h.ang) - 2 * 0.85 * w * h.angVel) * dt;
+  h.ang += h.angVel * dt;
+
+  // position: the tweezers hold the grip point; the part follows the shaky hand through a spring-damper
+  const [gx, gy] = rotate(h.grip[0], h.grip[1], h.ang);
+  const cx = clamp(input.cursor[0], 0, WORLD.w), cy = clamp(input.cursor[1], 0, WORLD.h);
+  const tx = cx - gx + A * n[0], ty = cy - gy + A * n[1];
+  h.vel[0] += (w * w * (tx - h.pos[0]) - 2 * L.damping * w * h.vel[0]) * dt;
+  h.vel[1] += (w * w * (ty - h.pos[1]) - 2 * L.damping * w * h.vel[1]) * dt;
+  h.pos[0] += h.vel[0] * dt; h.pos[1] += h.vel[1] * dt;
+
+  // height
+  if (h.cooldown > 0) h.cooldown -= dt;
+  const descend = dt / L.descendSeconds;
+  if (input.lower && h.cooldown <= 0) {
+    if (h.s > 0) {
+      h.s -= CONFIG.liftSpeed * dt;
+      if (h.s <= 0) { h.inCav = cavityUnder(g, h.pos[0], h.pos[1]); if (!h.inCav) h.s = 0; }
+    } else if (h.inCav) {
+      h.s -= descend;
+    } else {
+      h.inCav = cavityUnder(g, h.pos[0], h.pos[1]);
+      if (h.inCav) h.s -= descend;
+    }
+  } else if (input.raise) {
+    h.s += (h.s < 0 ? CONFIG.raiseInCavity * descend / dt : CONFIG.liftSpeed) * dt;
+    if (h.s >= 0) h.inCav = null;
+    h.s = Math.min(1, h.s);
+  }
+
+  // contact
+  if (h.inCav && h.s < 0) {
+    const depth = Math.min(1, -h.s);
+    const r = minGap(h.inCav, h.part, h.pos, h.ang, depth, L);
+    h.gap = r.gap; h.gapAt = r.at;
+    if (r.gap < 0) { touch(g, r.at); return; }
+    if (r.gap < CONFIG.sparkGap) g.events.push({ type: 'spark', at: r.at, gap: r.gap });
+    if (-h.s >= 1) {
+      if (h.inCav === h.part) seat(g);
+      else { popOut(g, h); g.stress += 0.5; g.events.push({ type: 'reject', part: h.part }); }
+    }
+  } else {
+    h.gap = null;
+  }
+}
+
+/* =========================================================
+   UI WIRING
+   Everything below needs the browser.
+   ========================================================= */
+(function main() {
+  if (typeof document === 'undefined' || !document.getElementById('cv')) return;
+
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const board = buildBoard(makeRobotBoardDef());
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('operation-the-game.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('operation-the-game.' + k, JSON.stringify(v)); } catch { /* ignore */ } },
+  };
+  let levelIndex = clamp(store.get('level', 1), 0, LEVELS.length - 1);
+  let game = createGame(board, levelIndex);
+
+  /* ---------- picture of the built-in board ---------- */
+  function pathPoly(c, pts) {
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+    c.closePath();
+  }
+  function rr(c, x, y, w, h, r, fill, stroke, lw = 6) {
+    c.beginPath(); c.roundRect(x, y, w, h, r);
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.lineWidth = lw; c.strokeStyle = stroke; c.stroke(); }
+  }
+  function circle(c, x, y, r, fill, stroke, lw = 5) {
+    c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI);
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.lineWidth = lw; c.strokeStyle = stroke; c.stroke(); }
+  }
+  function rivet(c, x, y) { circle(c, x, y, 5, '#9fd8d0', '#16302f', 2); }
+
+  function drawRobotPicture(c) {
+    const OUT = '#16302f', BODY = '#4bb3a7', SHADE = '#3a948a', PANEL = '#2f7c74';
+    c.save();
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    // paper
+    c.fillStyle = '#efe3c4'; c.fillRect(0, 0, 1200, 900);
+    c.fillStyle = 'rgba(150,110,50,0.16)';
+    for (let y = 12; y < 900; y += 24) for (let x = 12 + (y % 48 ? 12 : 0); x < 1200; x += 24) { c.beginPath(); c.arc(x, y, 2.2, 0, 6.283); c.fill(); }
+    rr(c, 16, 16, 1168, 868, 18, null, '#5a3d1e', 8);
+    rr(c, 30, 30, 1140, 840, 12, null, 'rgba(90,61,30,.5)', 2);
+    // captions
+    c.fillStyle = '#5a3d1e';
+    c.font = 'bold 66px Georgia, serif'; c.fillText('UNIT 7', 64, 112);
+    c.font = '26px Georgia, serif'; c.fillText('REPAIR ORDER  No. 0451', 66, 150);
+    c.fillText('Parts missing: 5', 66, 184);
+    c.save(); c.translate(1010, 780); c.rotate(-0.21);
+    rr(c, -110, -38, 220, 76, 10, null, 'rgba(200,40,30,.7)', 6);
+    c.fillStyle = 'rgba(200,40,30,.7)'; c.font = 'bold 44px Georgia, serif'; c.textAlign = 'center'; c.fillText('FRAGILE', 0, 16);
+    c.restore();
+    // legs and feet
+    rr(c, 450, 630, 100, 215, 14, BODY, OUT); rr(c, 650, 630, 100, 215, 14, BODY, OUT);
+    rr(c, 462, 700, 76, 10, 4, SHADE); rr(c, 462, 770, 76, 10, 4, SHADE);
+    circle(c, 500, 735, 12, '#9fd8d0', OUT, 3);
+    rr(c, 425, 832, 150, 48, 16, '#d9473a', OUT); rr(c, 625, 832, 150, 48, 16, '#d9473a', OUT);
+    // arms and claws
+    rr(c, 290, 300, 90, 280, 20, BODY, OUT); rr(c, 820, 300, 90, 280, 20, BODY, OUT);
+    for (let y = 350; y < 560; y += 40) rr(c, 834, y, 62, 12, 5, SHADE);
+    for (const x of [335, 865]) {
+      circle(c, x, 612, 34, '#d9473a', OUT);
+      c.fillStyle = '#efe3c4'; c.beginPath(); c.moveTo(x - 12, 650); c.lineTo(x, 618); c.lineTo(x + 12, 650); c.fill();
+      c.lineWidth = 5; c.strokeStyle = OUT; c.beginPath(); c.moveTo(x - 12, 646); c.lineTo(x, 620); c.lineTo(x + 12, 646); c.stroke();
+    }
+    // torso
+    rr(c, 380, 280, 440, 365, 26, BODY, OUT);
+    rr(c, 418, 308, 364, 306, 14, PANEL, OUT, 4);
+    for (const [x, y] of [[398, 298], [802, 298], [398, 627], [802, 627]]) rivet(c, x, y);
+    // gauge and lamps
+    circle(c, 470, 568, 30, '#f4ecd6', OUT, 4);
+    c.strokeStyle = '#d9473a'; c.lineWidth = 4; c.beginPath(); c.moveTo(470, 568); c.lineTo(488, 548); c.stroke();
+    circle(c, 470, 568, 5, OUT);
+    circle(c, 706, 580, 11, '#f2c14e', OUT, 3); circle(c, 736, 580, 11, '#d9473a', OUT, 3); circle(c, 766, 580, 11, '#7fe07a', OUT, 3);
+    // neck and head
+    rr(c, 565, 246, 70, 40, 6, SHADE, OUT, 5);
+    for (let y = 256; y < 282; y += 9) rr(c, 572, y, 56, 4, 2, PANEL);
+    rr(c, 450, 128, 22, 64, 6, '#d9473a', OUT, 5); rr(c, 728, 128, 22, 64, 6, '#d9473a', OUT, 5);
+    rr(c, 470, 80, 260, 170, 28, BODY, OUT);
+    c.lineWidth = 6; c.strokeStyle = OUT; c.beginPath(); c.moveTo(600, 80); c.lineTo(600, 44); c.stroke();
+    circle(c, 600, 30, 15, '#8a2a22', OUT, 5);
+    for (const x of [545, 655]) { circle(c, x, 148, 30, '#f2c14e', OUT); circle(c, x + 4, 152, 11, OUT); circle(c, x - 6, 140, 5, '#fff'); }
+    rr(c, 540, 196, 120, 36, 8, '#e9e1c8', OUT, 5);
+    c.lineWidth = 3; for (let x = 560; x < 660; x += 20) { c.beginPath(); c.moveTo(x, 199); c.lineTo(x, 229); c.stroke(); }
+    // the parts
+    const P = id => board.parts.find(p => p.id === id);
+    let p = P('heart'), b = p.bbox;
+    let gr = c.createRadialGradient(b.x0 + 30, b.y0 + 28, 6, b.x0 + 45, b.y0 + 45, 90);
+    gr.addColorStop(0, '#ff8a7a'); gr.addColorStop(1, '#b8141b');
+    pathPoly(c, p.outline); c.fillStyle = gr; c.fill(); c.lineWidth = 3; c.strokeStyle = '#5a0a0a'; c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(b.x0 + 30, b.y0 + 30, 14, 8, -0.6, 0, 6.283); c.fill();
+
+    p = P('gear'); b = p.bbox;
+    const gc = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+    gr = c.createRadialGradient(gc[0] - 20, gc[1] - 20, 5, gc[0], gc[1], 70);
+    gr.addColorStop(0, '#f1f4f7'); gr.addColorStop(1, '#7f8890');
+    pathPoly(c, p.outline); c.fillStyle = gr; c.fill(); c.lineWidth = 3; c.strokeStyle = '#2b3035'; c.stroke();
+    circle(c, gc[0], gc[1], 34, null, 'rgba(40,45,50,.5)', 3);
+    circle(c, gc[0], gc[1], 15, '#3a3f44', '#22262a', 3);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; circle(c, gc[0] + 25 * Math.cos(a), gc[1] + 25 * Math.sin(a), 4, '#5b636b'); }
+
+    p = P('bolt'); b = p.bbox;
+    gr = c.createLinearGradient(b.x0, b.y0, b.x1, b.y1); gr.addColorStop(0, '#fff47a'); gr.addColorStop(1, '#f09a10');
+    pathPoly(c, p.outline); c.fillStyle = gr; c.fill(); c.lineWidth = 3; c.strokeStyle = '#7a4a00'; c.stroke();
+
+    p = P('battery'); b = p.bbox;
+    pathPoly(c, p.outline); c.save(); c.clip();
+    gr = c.createLinearGradient(b.x0, 0, b.x1, 0); gr.addColorStop(0, '#1b1b1b'); gr.addColorStop(0.45, '#5a5a5a'); gr.addColorStop(1, '#151515');
+    c.fillStyle = gr; c.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+    gr = c.createLinearGradient(b.x0, 0, b.x1, 0); gr.addColorStop(0, '#9a5a1c'); gr.addColorStop(0.45, '#f0a85a'); gr.addColorStop(1, '#8a4e16');
+    c.fillStyle = gr; c.fillRect(b.x0, b.y0, b.x1 - b.x0, 52);
+    c.fillStyle = '#c9ced3'; c.fillRect(b.x0, b.y0, b.x1 - b.x0, 12);
+    c.restore();
+    pathPoly(c, p.outline); c.lineWidth = 3; c.strokeStyle = '#0d0d0d'; c.stroke();
+    c.fillStyle = '#fff'; c.font = 'bold 30px Arial, sans-serif'; c.textAlign = 'center'; c.fillText('+', (b.x0 + b.x1) / 2, b.y0 + 44);
+    c.font = 'bold 15px Arial, sans-serif'; c.fillStyle = '#f0a85a'; c.fillText('9000', (b.x0 + b.x1) / 2, b.y1 - 16);
+
+    p = P('wrench'); b = p.bbox;
+    gr = c.createLinearGradient(b.x0, 0, b.x1, 0); gr.addColorStop(0, '#9aa2aa'); gr.addColorStop(0.4, '#f6f8fa'); gr.addColorStop(1, '#868e96');
+    pathPoly(c, p.outline); c.fillStyle = gr; c.fill(); c.lineWidth = 3; c.strokeStyle = '#3c4248'; c.stroke();
+    circle(c, (b.x0 + b.x1) / 2, b.y1 - 13, 5, '#4a5056');
+    c.restore();
+  }
+
+  function drawPicture(c) { drawRobotPicture(c); }
+
+  /* ---------- layout and cached layers ---------- */
+  const view = { S: 1, ox: 0, oy: 0, dpr: 1, dev: 1, W: 0, H: 0 };
+  let boardLayer = null, partImages = new Map(), layerLevel = -1;
+
+  function layout() {
+    const r = cv.getBoundingClientRect();
+    view.dpr = window.devicePixelRatio || 1;
+    view.W = r.width; view.H = r.height;
+    cv.width = Math.round(r.width * view.dpr); cv.height = Math.round(r.height * view.dpr);
+    view.S = Math.min(r.width / WORLD.w, r.height / WORLD.h);
+    view.ox = (r.width - WORLD.w * view.S) / 2; view.oy = (r.height - WORLD.h * view.S) / 2;
+    view.dev = view.S * view.dpr;
+    rebuildLayers();
+  }
+
+  function rebuildLayers() {
+    const dev = view.dev;
+    boardLayer = document.createElement('canvas');
+    boardLayer.width = Math.ceil(WORLD.boardW * dev); boardLayer.height = Math.ceil(WORLD.boardH * dev);
+    const bc = boardLayer.getContext('2d');
+    bc.setTransform(dev, 0, 0, dev, 0, 0);
+    drawPicture(bc);
+    for (const p of board.parts) drawCavity(bc, p, dev);
+    partImages = new Map();
+    for (const p of board.parts) partImages.set(p.id, makePartImage(p, dev));
+    layerLevel = game.levelIndex;
+  }
+
+  // Shades the hole from the distance field: metal rim, sloped walls, dark floor.
+  function drawCavity(bc, p, dev) {
+    const { taper } = cavityProfile(p, game.level);
+    const R = CONFIG.rimWidth, pad = p.L + R + 1;
+    const x0 = Math.floor((p.bbox.x0 - pad) * dev), y0 = Math.floor((p.bbox.y0 - pad) * dev);
+    const x1 = Math.ceil((p.bbox.x1 + pad) * dev), y1 = Math.ceil((p.bbox.y1 + pad) * dev);
+    const w = x1 - x0, h = y1 - y0;
+    const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+    const tc = tmp.getContext('2d'), img = tc.createImageData(w, h), px = img.data;
+    const lx = -0.6, ly = -0.8, e = 0.6, upp = 1 / dev;
+    for (let j = 0; j < h; j++) {
+      const y = (y0 + j + 0.5) / dev;
+      for (let i = 0; i < w; i++) {
+        const x = (x0 + i + 0.5) / dev;
+        const d = sampleField(p.field, x, y) + p.L;
+        if (d < -R - upp) continue;
+        let gx = sampleField(p.field, x + e, y) - sampleField(p.field, x - e, y);
+        let gy = sampleField(p.field, x, y + e) - sampleField(p.field, x, y - e);
+        const gl = Math.hypot(gx, gy) || 1; gx /= gl; gy /= gl;
+        const dl = gx * lx + gy * ly;          // > 0: this spot of wall faces the light
+        let r, g, b, a = 255;
+        if (d < 0) {                            // metal rim
+          const t = -d / R;
+          const s = clamp(0.62 + 0.38 * Math.cos(Math.PI * t) * dl, 0.2, 1.1);
+          const spec = Math.max(0, Math.cos(Math.PI * t) * dl) ** 8 * 90;
+          r = 200 * s + spec; g = 205 * s + spec; b = 212 * s + spec;
+          a = 255 * clamp((d + R) / upp, 0, 1);
+        } else if (d < taper) {                 // walls
+          const k = d / Math.max(taper, 1e-6);
+          const lit = (0.25 + 0.7 * Math.max(0, dl)) * (1 - 0.45 * k);
+          r = 175 * lit; g = 64 * lit; b = 52 * lit;
+          if (d < upp * 1.5) { r *= 0.5; g *= 0.5; b *= 0.5; }
+        } else {                                // floor
+          const ao = clamp((d - taper) / 10, 0, 1);
+          const sh = 1 - 0.45 * clamp(-dl, 0, 1) * (1 - ao);
+          const s = (0.5 + 0.5 * ao) * sh;
+          r = 70 * s; g = 22 * s; b = 22 * s;
+        }
+        const k4 = (j * w + i) * 4;
+        px[k4] = r; px[k4 + 1] = g; px[k4 + 2] = b; px[k4 + 3] = a;
+      }
+    }
+    tc.putImageData(img, 0, 0);
+    bc.save(); bc.setTransform(1, 0, 0, 1, 0, 0); bc.drawImage(tmp, x0, y0); bc.restore();
+  }
+
+  // A part is the piece of the picture inside its outline, with a bevelled edge.
+  function makePartImage(p, dev) {
+    const pad = 3, b = p.bbox;
+    const ox = b.x0 - pad, oy = b.y0 - pad, w = b.x1 - b.x0 + 2 * pad, h = b.y1 - b.y0 + 2 * pad;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w * dev); c.height = Math.ceil(h * dev);
+    const x = c.getContext('2d');
+    x.setTransform(dev, 0, 0, dev, -ox * dev, -oy * dev);
+    pathPoly(x, p.outline); x.save(); x.clip();
+    drawPicture(x);
+    x.lineWidth = 2.4; x.strokeStyle = 'rgba(0,0,0,.45)'; pathPoly(x, p.outline); x.stroke();
+    x.translate(0.9, 0.9); x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,255,255,.35)'; pathPoly(x, p.outline); x.stroke();
+    x.restore();
+    return { canvas: c, ox, oy, w, h };
+  }
+
+  /* ---------- sound ---------- */
+  const Sound = {
+    ac: null, on: store.get('sound', true), humOn: store.get('hum', true), hum: null, humGain: null, lastSpark: 0,
+    init() {
+      if (this.ac) return;
+      try {
+        this.ac = new (window.AudioContext || window.webkitAudioContext)();
+        this.humGain = this.ac.createGain(); this.humGain.gain.value = 0; this.humGain.connect(this.ac.destination);
+        this.hum = this.ac.createOscillator(); this.hum.type = 'triangle'; this.hum.frequency.value = 180;
+        this.hum.connect(this.humGain); this.hum.start();
+      } catch { this.ac = null; }
+    },
+    env(node, t, peak, attack, hold, release) {
+      node.gain.setValueAtTime(0, t); node.gain.linearRampToValueAtTime(peak, t + attack);
+      node.gain.setValueAtTime(peak, t + attack + hold); node.gain.linearRampToValueAtTime(0, t + attack + hold + release);
+    },
+    tone(type, f, peak, attack, hold, release, f2) {
+      if (!this.ac || !this.on) return;
+      const t = this.ac.currentTime, o = this.ac.createOscillator(), gn = this.ac.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + attack + hold + release);
+      this.env(gn, t, peak, attack, hold, release);
+      o.connect(gn); gn.connect(this.ac.destination); o.start(t); o.stop(t + attack + hold + release + 0.05);
+    },
+    buzz() {
+      if (!this.ac || !this.on) return;
+      const t = this.ac.currentTime, lp = this.ac.createBiquadFilter(), gn = this.ac.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 1800;
+      this.env(gn, t, 0.32, 0.01, 0.42, 0.12);
+      lp.connect(gn); gn.connect(this.ac.destination);
+      for (const [type, f] of [['sawtooth', 98], ['square', 103], ['sawtooth', 196]]) {
+        const o = this.ac.createOscillator(); o.type = type; o.frequency.value = f; o.connect(lp); o.start(t); o.stop(t + 0.6);
+      }
+    },
+    ding() { this.tone('sine', 1046, 0.25, 0.005, 0.02, 0.8); this.tone('sine', 1568, 0.12, 0.005, 0.02, 0.6); },
+    reject() { this.tone('square', 330, 0.12, 0.01, 0.08, 0.1, 220); },
+    spark(now) {
+      if (!this.ac || !this.on || now - this.lastSpark < 0.04) return;
+      this.lastSpark = now;
+      const t = this.ac.currentTime, len = Math.floor(this.ac.sampleRate * 0.03);
+      const buf = this.ac.createBuffer(1, len, this.ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = this.ac.createBufferSource(), bp = this.ac.createBiquadFilter(), gn = this.ac.createGain();
+      src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 3500; gn.gain.value = 0.18;
+      src.connect(bp); bp.connect(gn); gn.connect(this.ac.destination); src.start(t);
+    },
+    setHum(p) {
+      if (!this.ac) return;
+      const t = this.ac.currentTime, v = this.on && this.humOn ? 0.07 * p ** 1.5 : 0;
+      this.humGain.gain.setTargetAtTime(v, t, 0.03);
+      this.hum.frequency.setTargetAtTime(170 + 520 * p, t, 0.03);
+    },
+  };
+
+  /* ---------- input ---------- */
+  const input = { cursor: [WORLD.w / 2, WORLD.h / 2], lower: false, raise: false, rotate: 0, breath: false };
+  const mouse = { left: false, right: false, armed: false, over: false };
+  const keys = new Set();
+
+  function toWorld(e) {
+    const r = cv.getBoundingClientRect();
+    return [(e.clientX - r.left - view.ox) / view.S, (e.clientY - r.top - view.oy) / view.S];
+  }
+
+  cv.addEventListener('pointermove', e => { input.cursor = toWorld(e); mouse.over = true; });
+  cv.addEventListener('pointerleave', () => { mouse.over = false; });
+  cv.addEventListener('pointerdown', e => {
+    Sound.init();
+    cv.setPointerCapture(e.pointerId);
+    input.cursor = toWorld(e);
+    if (e.button === 0) {
+      mouse.left = true;
+      if (!game.held && !game.finished) {
+        const item = trayPartAt(game, input.cursor[0], input.cursor[1]);
+        if (item) { grabPart(game, item, input.cursor); mouse.armed = false; }
+      }
+    } else if (e.button === 2) mouse.right = true;
+  });
+  window.addEventListener('pointerup', e => {
+    if (e.button === 0) { mouse.left = false; mouse.armed = true; }
+    if (e.button === 2) mouse.right = false;
+  });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (!game.held) return;
+    const step = (e.shiftKey ? CONFIG.wheelFineStepDeg : CONFIG.wheelStepDeg) * Math.PI / 180;
+    game.held.targetAng += Math.sign(e.deltaY || e.deltaX) * step;
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (k === ' ') e.preventDefault();
+    if (e.repeat) return;
+    keys.add(k);
+    Sound.init();
+    if (k === 'escape') { if (!$('help').classList.contains('hidden')) showHelp(false); else returnToTray(game); }
+    else if (k === 'h') showHelp($('help').classList.contains('hidden'));
+    else if (k === 'd') debug = !debug;
+    else if (k === 'n') newGame();
+    else if (k === 'm') toggleSound();
+  });
+  window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => { keys.clear(); mouse.left = mouse.right = false; });
+
+  // After a touch the lower button must be released before lowering again.
+  let lowerLatch = false;
+  function readInput() {
+    const want = (mouse.left && mouse.armed) || keys.has('s');
+    if (!want) lowerLatch = false;
+    input.lower = want && !lowerLatch;
+    input.raise = mouse.right || keys.has('w');
+    input.rotate = (keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0);
+    input.breath = keys.has(' ');
+  }
+
+  /* ---------- HUD ---------- */
+  const levelBox = $('levels');
+  LEVELS.forEach((L, i) => {
+    const b = document.createElement('button'); b.textContent = L.name; b.dataset.i = i;
+    b.addEventListener('click', () => { levelIndex = i; store.set('level', i); newGame(); });
+    levelBox.appendChild(b);
+  });
+  function markLevel() { for (const b of levelBox.children) b.classList.toggle('on', +b.dataset.i === levelIndex); }
+
+  function newGame() {
+    game = createGame(board, levelIndex);
+    particles.length = 0; fx.bulb = 0; fx.shake = 0;
+    $('banner').classList.add('hidden');
+    markLevel();
+    if (layerLevel !== levelIndex) rebuildLayers();
+  }
+  function showHelp(on) { $('help').classList.toggle('hidden', !on); }
+  function toggleSound() { Sound.on = !Sound.on; store.set('sound', Sound.on); $('btnSound').classList.toggle('on', Sound.on); }
+  $('btnNew').onclick = newGame;
+  $('btnHelp').onclick = () => showHelp(true);
+  $('btnStart').onclick = () => { Sound.init(); showHelp(false); };
+  $('btnAgain').onclick = newGame;
+  $('btnSound').onclick = toggleSound;
+  $('btnHum').onclick = () => { Sound.humOn = !Sound.humOn; store.set('hum', Sound.humOn); $('btnHum').classList.toggle('on', Sound.humOn); };
+  $('btnSound').classList.toggle('on', Sound.on); $('btnHum').classList.toggle('on', Sound.humOn);
+  markLevel();
+
+  let hudTimer = 0;
+  function updateHud(dt) {
+    hudTimer -= dt; if (hudTimer > 0) return; hudTimer = 0.1;
+    $('sScore').textContent = game.score;
+    $('sTouches').textContent = game.touches;
+    $('sTime').textContent = game.elapsed.toFixed(1);
+    $('sParts').textContent = game.placed.size + '/' + board.parts.length;
+    $('stamina').firstElementChild.style.width = (game.stamina * 100).toFixed(1) + '%';
+    $('stamina').classList.toggle('gasp', game.gasp > 0);
+    const h = game.held;
+    let msg;
+    if (game.finished) msg = 'All parts in place. Well done, doctor.';
+    else if (!h) msg = game.started ? 'Pick the next part from the tray.' : 'Pick a part from the tray (left click).';
+    else if (h.inCav && h.s < 0) msg = `${h.part.name}: depth ${Math.round(Math.min(1, -h.s) * 100)} %` + (h.gap != null ? ` · gap ${h.gap.toFixed(1)}` : '');
+    else if (h.s > 0) msg = `${h.part.name}: carried. Hold left button to lower, wheel to rotate.`;
+    else msg = `${h.part.name}: resting on the board. Move it over its cavity and lower it.`;
+    if (game.gasp > 0) msg += ' · Out of breath!';
+    else if (game.breathing) msg += ' · Holding breath…';
+    $('status').textContent = msg;
+  }
+
+  /* ---------- effects ---------- */
+  const particles = [];
+  const fx = { bulb: 0, shake: 0, flash: null, flashT: 0 };
+  let debug = false;
+
+  function handleEvents(now) {
+    for (const ev of game.events) {
+      if (ev.type === 'touch') {
+        Sound.buzz(); fx.bulb = 0.7; fx.shake = 0.3; lowerLatch = true;
+        for (let i = 0; i < 28; i++) spawnSpark(ev.at, 160);
+      } else if (ev.type === 'spark') {
+        if (Math.random() < 0.35) spawnSpark(ev.at, 70);
+        Sound.spark(now);
+      } else if (ev.type === 'seat') {
+        Sound.ding(); fx.flash = ev.part; fx.flashT = 0.5;
+      } else if (ev.type === 'reject') {
+        Sound.reject(); lowerLatch = true; $('status').textContent = "That part doesn't go there.";
+      } else if (ev.type === 'finish') {
+        finish(ev.bonus);
+      }
+    }
+    game.events.length = 0;
+  }
+
+  function finish(bonus) {
+    const key = 'best.' + levelIndex, best = store.get(key, null);
+    const isBest = best == null || game.score > best;
+    if (isBest) store.set(key, game.score);
+    $('bannerText').innerHTML =
+      `Level ${LEVELS[levelIndex].name}<br>Score <b>${game.score}</b> (time bonus ${bonus})<br>` +
+      `Touches ${game.touches} · Time ${game.elapsed.toFixed(1)} s<br>` +
+      (isBest ? 'New best score!' : `Best ${best}`);
+    setTimeout(() => $('banner').classList.remove('hidden'), 700);
+  }
+
+  function spawnSpark(at, speed) {
+    const a = Math.random() * 2 * Math.PI, v = speed * (0.3 + Math.random());
+    particles.push({ x: at[0], y: at[1], vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, life: 0.25 + Math.random() * 0.3 });
+  }
+
+  /* ---------- drawing ---------- */
+  function worldTransform() {
+    let sx = 0, sy = 0;
+    if (fx.shake > 0) { const m = 4 * fx.shake / 0.3; sx = (Math.random() * 2 - 1) * m; sy = (Math.random() * 2 - 1) * m; }
+    ctx.setTransform(view.dev, 0, 0, view.dev, (view.ox + sx * view.S) * view.dpr, (view.oy + sy * view.S) * view.dpr);
+  }
+
+  function drawPart(part, pos, ang, scale) {
+    const im = partImages.get(part.id);
+    ctx.save();
+    ctx.translate(pos[0], pos[1]); ctx.rotate(ang); if (scale !== 1) ctx.scale(scale, scale);
+    ctx.translate(-part.centroid[0], -part.centroid[1]);
+    ctx.drawImage(im.canvas, im.ox, im.oy, im.w, im.h);
+    ctx.restore();
+  }
+
+  function shadePart(part, pos, ang, alpha) {
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.translate(pos[0], pos[1]); ctx.rotate(ang); ctx.translate(-part.centroid[0], -part.centroid[1]);
+    pathPoly(ctx, part.outline); ctx.fillStyle = `rgba(0,0,0,${alpha})`; ctx.fill();
+    ctx.restore();
+  }
+
+  function withShadow(offX, offY, blur, alpha, fn) {
+    ctx.save();
+    ctx.shadowColor = `rgba(0,0,0,${alpha})`;
+    ctx.shadowOffsetX = offX * view.dev; ctx.shadowOffsetY = offY * view.dev; ctx.shadowBlur = blur * view.dev;
+    fn(); ctx.restore();
+  }
+
+  function drawTray() {
+    rr(ctx, 1218, 24, 368, 852, 20, '#2b3038', '#11151a', 5);
+    rr(ctx, 1234, 72, 336, 788, 14, '#363d47', null);
+    ctx.fillStyle = '#c9ced3'; ctx.font = 'bold 30px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('PARTS TRAY', 1402, 60); ctx.textAlign = 'left';
+    for (const it of game.tray) withShadow(3, 4, 5, 0.5, () => drawPart(it.part, it.pos, it.ang, 1));
+  }
+
+  function drawTweezers(tip, s) {
+    const dx = 0.5, dy = 0.866, px = -dy, py = dx, len = 560;
+    const k = 1 + 0.08 * Math.max(0, s);
+    const bx = tip[0] + dx * len, by = tip[1] + dy * len;
+    const prong = sign => [
+      [tip[0] + px * 1.2 * sign * k, tip[1] + py * 1.2 * sign * k],
+      [tip[0] + px * 4.5 * sign * k, tip[1] + py * 4.5 * sign * k],
+      [bx + px * 20 * sign * k, by + py * 20 * sign * k],
+      [bx + px * 7 * sign * k, by + py * 7 * sign * k],
+    ];
+    const sh = 6 + 26 * Math.max(0, s);
+    for (const sign of [1, -1]) {
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; pathPoly(ctx, prong(sign).map(([x, y]) => [x + sh, y + sh * 1.2])); ctx.fill();
+    }
+    for (const sign of [1, -1]) {
+      const pts = prong(sign);
+      const gr = ctx.createLinearGradient(pts[0][0], pts[0][1], pts[2][0], pts[2][1]);
+      gr.addColorStop(0, '#8d949b'); gr.addColorStop(0.5, '#e8ecef'); gr.addColorStop(1, '#a9b0b6');
+      pathPoly(ctx, pts); ctx.fillStyle = gr; ctx.fill();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = '#4b5158'; ctx.stroke();
+    }
+  }
+
+  function drawHeld() {
+    const h = game.held; if (!h) return;
+    const tip = (() => { const [gx, gy] = rotate(h.grip[0], h.grip[1], h.ang); return [h.pos[0] + gx, h.pos[1] + gy]; })();
+    if (h.s > 0) {
+      const s = h.s;
+      withShadow(6 + 26 * s, 8 + 32 * s, 3 + 14 * s, 0.45 - 0.15 * s, () => drawPart(h.part, h.pos, h.ang, 1 + 0.07 * s));
+    } else {
+      const depth = Math.min(1, -h.s);
+      drawPart(h.part, h.pos, h.ang, 1);
+      shadePart(h.part, h.pos, h.ang, 0.42 * depth);
+    }
+    drawTweezers(tip, h.s);
+  }
+
+  function drawEffects(dt) {
+    if (fx.bulb > 0) {
+      const a = clamp(fx.bulb / 0.4, 0, 1);
+      const gr = ctx.createRadialGradient(600, 30, 2, 600, 30, 90);
+      gr.addColorStop(0, `rgba(255,70,50,${a})`); gr.addColorStop(0.2, `rgba(255,60,40,${0.6 * a})`); gr.addColorStop(1, 'rgba(255,40,30,0)');
+      ctx.fillStyle = gr; ctx.fillRect(500, -60, 200, 190);
+      circle(ctx, 600, 30, 13, `rgba(255,${120 + 100 * a},${90 + 80 * a},${a})`);
+    }
+    if (fx.flash && fx.flashT > 0) {
+      ctx.save(); ctx.globalAlpha = fx.flashT / 0.5;
+      ctx.translate(0, 0); pathPoly(ctx, fx.flash.outline); ctx.lineWidth = 5; ctx.strokeStyle = '#7fe07a'; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt; if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.vy += 300 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      ctx.strokeStyle = `rgba(255,${190 + Math.random() * 60},90,${Math.min(1, p.life * 4)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  let fps = 60;
+  function drawDebug() {
+    const h = game.held;
+    const lines = [
+      `fps ${fps.toFixed(0)}   level ${game.level.name}`,
+      `tremor ${game.tremorAmp.toFixed(2)}   stress ${game.stress.toFixed(2)}   stamina ${game.stamina.toFixed(2)}`,
+      h ? `height ${h.s.toFixed(2)}   gap ${h.gap == null ? '-' : h.gap.toFixed(2)}   hold ${h.holdTime.toFixed(1)} s` : 'no part held',
+    ];
+    if (h) { const pr = cavityProfile(h.part, game.level); lines.push(`clearance ${pr.clearance.toFixed(2)}   taper ${pr.taper.toFixed(2)}`); }
+    ctx.save(); ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(8, 8, 620, 18 + 30 * lines.length);
+    ctx.fillStyle = '#7fe07a'; ctx.font = '22px Consolas, monospace';
+    lines.forEach((l, i) => ctx.fillText(l, 20, 38 + 30 * i));
+    ctx.restore();
+  }
+
+  function render(dt) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#14161a'; ctx.fillRect(0, 0, cv.width, cv.height);
+    worldTransform();
+    ctx.drawImage(boardLayer, 0, 0, WORLD.boardW, WORLD.boardH);
+    for (const p of board.parts) if (game.placed.has(p.id)) { drawPart(p, p.centroid, 0, 1); shadePart(p, p.centroid, 0, 0.32); }
+    drawTray();
+    drawEffects(dt);
+    drawHeld();
+    if (debug) drawDebug();
+    const holding = !!game.held;
+    cv.style.cursor = holding ? 'none' : (mouse.over && trayPartAt(game, input.cursor[0], input.cursor[1]) ? 'grab' : 'default');
+  }
+
+  /* ---------- main loop ---------- */
+  let last = performance.now(), acc = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    fps = fps * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
+    readInput();
+    acc += dt;
+    const step = 1 / CONFIG.physicsHz;
+    while (acc >= step) { stepGame(game, input, step); acc -= step; }
+    handleEvents(now / 1000);
+    fx.bulb = Math.max(0, fx.bulb - dt); fx.shake = Math.max(0, fx.shake - dt); fx.flashT = Math.max(0, fx.flashT - dt);
+    const h = game.held;
+    Sound.setHum(h && h.gap != null ? clamp(1 - h.gap / CONFIG.proxRange, 0, 1) : 0);
+    render(dt);
+    updateHud(dt);
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('resize', layout);
+  layout();
+  requestAnimationFrame(frame);
+  window.__game = () => game;       // handy from the browser console
+})();
+</script>
+</body>
+</html>
