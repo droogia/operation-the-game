@@ -17,7 +17,7 @@ function loadLogic() {
     'VERSION', 'CONFIG', 'LEVELS', 'WORLD',
     'polygonArea', 'polygonCentroid', 'pointInPolygon', 'resampleClosed', 'rotate',
     'shapeHeart', 'shapeGear', 'shapeBolt', 'shapeBattery', 'shapeWrench',
-    'buildField', 'sampleField', 'makeRobotBoardDef', 'buildBoard', 'cavityProfile', 'minGap',
+    'buildField', 'sampleField', 'outlineFromShape', 'SD', 'boardList', 'traySlots', 'buildBoard', 'cavityProfile', 'minGap',
     'tremorNoise', 'createGame', 'trayPartAt', 'grabPart', 'returnToTray', 'cavityUnder', 'stepGame',
   ];
   return new Function(script.slice(0, cut) + '\nreturn { ' + exported.join(', ') + ' };')();

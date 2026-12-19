@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const { loadLogic, APP_PATH } = require('./helpers/load-app');
 
 const app = loadLogic();
-const board = app.buildBoard(app.makeRobotBoardDef());
+const boards = app.boardList().map(b => app.buildBoard(b.factory()));
+const board = boards[0];                      // Unit 7
 const part = id => board.parts.find(p => p.id === id);
 const DT = 1 / app.CONFIG.physicsHz;
 
@@ -28,31 +29,61 @@ test('distance field matches a circle within a fraction of a unit', () => {
   assert.ok(app.sampleField(f, 0, 0) < -60, 'outside the grid the distance keeps growing');
 });
 
-test('every part outline is a proper polygon that fits in the picture', () => {
-  for (const p of board.parts) {
-    assert.ok(Math.abs(app.polygonArea(p.outline)) > 1500, p.id + ' area');
-    assert.ok(app.pointInPolygon(p.centroid[0], p.centroid[1], p.outline), p.id + ' centroid inside');
-    assert.ok(p.bbox.x0 > 0 && p.bbox.y0 > 0 && p.bbox.x1 < 1200 && p.bbox.y1 < 900, p.id + ' inside the board');
-    assert.ok(p.samples.length > 50, p.id + ' contact points');
+test('six boards: Unit 7 with 5 parts, the others with 10, difficulty growing', () => {
+  assert.equal(boards.length, 6);
+  assert.equal(boards[0].parts.length, 5);
+  for (const b of boards.slice(1)) assert.equal(b.parts.length, 10, b.id);
+  for (let i = 1; i < boards.length; i++) {
+    assert.ok(boards[i].stars >= boards[i - 1].stars, 'stars');
+    assert.ok(boards[i].parts[0].clearance <= boards[i - 1].parts[0].clearance, 'clearance');
+  }
+  for (const b of boards) assert.equal(new Set(b.parts.map(p => p.id)).size, b.parts.length, b.id + ' ids');
+});
+
+test('outlines traced from distance functions are accurate', () => {
+  const pts = app.outlineFromShape(app.SD.circle(0, 0, 40));
+  assert.ok(Math.abs(Math.abs(app.polygonArea(pts)) - Math.PI * 1600) < 30);
+  for (const [x, y] of pts) assert.ok(Math.abs(Math.hypot(x, y) - 40) < 0.2);
+  const notch = app.outlineFromShape(app.SD.sub(app.SD.box(0, 0, 80, 60), app.SD.box(0, -20, 20, 40)));
+  assert.ok(!app.pointInPolygon(0, -20, notch) && app.pointInPolygon(-30, -20, notch), 'concave notch kept');
+});
+
+test('every part outline is a proper polygon that fits in its board frame', () => {
+  for (const b of boards) for (const p of b.parts) {
+    const m = p.L + app.CONFIG.rimWidth;
+    assert.ok(Math.abs(app.polygonArea(p.outline)) > 800, `${b.id}/${p.id} area`);
+    assert.ok(p.bbox.x0 - m > 16 && p.bbox.y0 - m > 16 && p.bbox.x1 + m < 884 && p.bbox.y1 + m < 1184, `${b.id}/${p.id} inside the frame`);
+    assert.ok(p.samples.length > 40, `${b.id}/${p.id} contact points`);
+  }
+});
+
+test('every part fits in its tray slot', () => {
+  for (const b of boards) {
+    const slots = app.traySlots(b.parts.length);
+    const half = Math.min(slots[1][0] - slots[0][0], slots.length > 2 ? slots[2][1] - slots[0][1] : 999) / 2;
+    for (const p of b.parts) {
+      const r = Math.max(...p.samples.map(([x, y]) => Math.hypot(x, y)));
+      assert.ok(r < half - 4, `${b.id}/${p.id} radius ${r.toFixed(1)} vs ${half}`);
+    }
   }
 });
 
 test('cavities do not overlap each other', () => {
-  for (const a of board.parts) for (const b of board.parts) {
+  for (const bd of boards) for (const a of bd.parts) for (const b of bd.parts) {
     if (a === b) continue;
     for (const [qx, qy] of b.samples) {
       const x = qx + b.centroid[0], y = qy + b.centroid[1];
-      assert.ok(app.sampleField(a.field, x, y) + a.L + app.CONFIG.rimWidth < 0, `${b.id} touches the ${a.id} cavity`);
+      assert.ok(app.sampleField(a.field, x, y) + a.L + b.L + 2 * app.CONFIG.rimWidth < 0, `${bd.id}: ${b.id} cavity touches the ${a.id} cavity`);
     }
   }
 });
 
 test('a part sitting in its own cavity has the level clearance at the bottom and the margin at the rim', () => {
-  for (const level of app.LEVELS) for (const p of board.parts) {
+  for (const level of app.LEVELS) for (const b of boards) for (const p of b.parts) {
     const { clearance } = app.cavityProfile(p, level);
     const bottom = app.minGap(p, p, p.centroid, 0, 1, level).gap;
     const rim = app.minGap(p, p, p.centroid, 0, 0, level).gap;
-    assert.ok(Math.abs(bottom - clearance) < 0.25, `${p.id} ${level.name}: bottom gap ${bottom} vs ${clearance}`);
+    assert.ok(Math.abs(bottom - clearance) < 0.25, `${b.id}/${p.id} ${level.name}: bottom gap ${bottom} vs ${clearance}`);
     assert.ok(Math.abs(rim - p.L) < 0.25, `${p.id}: rim gap ${rim}`);
   }
 });
@@ -84,8 +115,8 @@ test('tremor noise is smooth and bounded', () => {
   assert.ok(rms > 0.45 && rms < 0.75, 'rms ' + rms);
 });
 
-function heldGame(id, levelIndex = 1) {
-  const g = app.createGame(board, levelIndex, () => 0.5);   // tray angles 0
+function heldGame(id, levelIndex = 1, bd = board) {
+  const g = app.createGame(bd, levelIndex, () => 0.5);   // tray angles 0
   const item = g.tray.find(t => t.part.id === id);
   app.grabPart(g, item, item.pos.slice());
   return g;
@@ -95,15 +126,15 @@ function run(g, input, seconds) {
   for (let t = 0; t < seconds; t += DT) { app.stepGame(g, input, DT); if (!g.held) break; }
 }
 
-test('with a perfectly steady hand a part goes all the way in and is seated', () => {
-  for (const p of board.parts) {
-    const g = heldGame(p.id);
+test('with a perfectly steady hand every part of every board goes all the way in and is seated', () => {
+  for (const bd of boards) for (const p of bd.parts) {
+    const g = heldGame(p.id, 3, bd);
     g.tremorScale = 0;
     const input = { cursor: p.centroid.slice(), lower: false, raise: false, rotate: 0, breath: false };
     run(g, input, 2);                     // let the spring settle over the cavity
     input.lower = true;
     run(g, input, 10);
-    assert.equal(g.held, null, p.id + ' should be seated');
+    assert.equal(g.held, null, `${bd.id}/${p.id} should be seated`);
     assert.ok(g.placed.has(p.id));
     assert.equal(g.touches, 0, p.id + ' touches');
   }
@@ -137,7 +168,7 @@ test('lowering a rotated part makes it touch, pop out and count a touch', () => 
 
 test('a part lowered away from any cavity rests on the board', () => {
   const g = heldGame('heart');
-  const input = { cursor: [150, 500], lower: true, raise: false, rotate: 0, breath: false };
+  const input = { cursor: [800, 250], lower: true, raise: false, rotate: 0, breath: false };
   run(g, input, 3);
   assert.equal(g.held.s, 0);
   assert.equal(g.held.inCav, null);

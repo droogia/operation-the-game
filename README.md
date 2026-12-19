@@ -46,12 +46,12 @@ The game controls both.
 6. **Feedback.** A hum rising in pitch as the gap closes, sparks at a hair's width, buzzer,
    antenna light and screen shake on a touch.
 
-| Level | Tremor | Clearance at the bottom | Tool | Lowering time | Score × |
+| Level | Tremor | Clearance (× board clearance) | Tool | Lowering time | Score × |
 |---|---|---|---|---|---|
-| Intern | 1.2 | 4.5 | stiff | 2.2 s | 1 |
-| Resident | 1.8 | 3.0 | medium | 2.8 s | 1.5 |
-| Surgeon | 2.4 | 2.25 | soft | 3.4 s | 2 |
-| Chief | 3.0 | 1.65 | very soft | 4.0 s | 3 |
+| Intern | 0.9 | × 1.5 | stiff | 2.0 s | 1 |
+| Resident | 1.4 | × 1.15 | medium | 2.5 s | 1.5 |
+| Surgeon | 2.0 | × 0.85 | soft | 3.0 s | 2 |
+| Chief | 2.7 | × 0.65 | very soft | 3.6 s | 3 |
 
 All values are in the `CONFIG` and `LEVELS` blocks at the top of the script.
 
@@ -62,9 +62,23 @@ when all parts are in. The best score of each level is kept in the browser.
 
 ## Boards
 
-v001.x ships one built-in board, *Unit 7*, a tin robot painted by the code. A board is a
-picture plus a list of part outlines; each part is the piece of the picture inside its
+Boards are portrait (900 × 1200 units), like the original game, with the parts tray beside
+them. Pick one from the **Board** menu; the stars tell how hard it is.
+
+| Board | Stars | Parts | Clearance at the bottom (Resident) | Tray rotation | What makes it hard |
+|---|---|---|---|---|---|
+| Unit 7, the robot | ★ | 5 | 4.4 | ± 60° | tutorial |
+| Mr. Frost, the snowman | ★★ | 10 | 4.1 | ± 45° | rounded shapes, a snowflake |
+| Captain Barnacle, the pirate | ★★★ | 10 | 3.5 | ± 120° | key, anchor, hook |
+| Cosmo, the astronaut | ★★★ | 10 | 3.2 | any | crescent, alien antennae, satellite |
+| Rex, the dinosaur | ★★★★ | 10 | 2.8 | any | pterodactyl, dragonfly, footprint |
+| Old Tock, the grandfather clock | ★★★★★ | 10 | 2.3 | any | clock hands, spring, gears, hourglass |
+
+A board is a picture plus a list of parts. Each part is the piece of the picture inside its
 outline, and its cavity is drawn from the distance field (metal rim, lit walls, dark floor).
+Part outlines are written as small distance-function recipes (circles, boxes, capsules,
+polygons, arcs, combined with union / subtract / intersect) and traced with marching
+squares, so a new part is a line or two of code. The pictures are painted by the code too.
 A board editor to make boards from your own pictures is the next milestone.
 
 ## Tests
@@ -77,7 +91,8 @@ npm test
 
 The tests load the game logic straight from `operation-the-game.html` and check the
 distance field, the cavity geometry and the physics (a steady hand seats every part, a
-rotated part touches, breath and gasp, level ordering).
+rotated part touches, breath and gasp, level ordering) on every board, plus the board
+layouts (parts inside the frame, cavities not overlapping, parts fitting their tray slot).
 
 ## License
 
