@@ -68,11 +68,18 @@ them. Pick one from the **Board** menu; the stars tell how hard it is.
 | Board | Stars | Parts | Clearance at the bottom (Resident) | Tray rotation | What makes it hard |
 |---|---|---|---|---|---|
 | Unit 7, the robot | ★ | 5 | 4.4 | ± 60° | tutorial |
-| Mr. Frost, the snowman | ★★ | 10 | 4.1 | ± 45° | rounded shapes, a snowflake |
+| Birthday Cake | ★★ | 10 | 4.3 | ± 45° | sweets, mostly round |
+| Mr. Frost, the snowman | ★★ | 10 | 4.1 | ± 45° | a snowflake |
+| Coral Reef, underwater | ★★ | 10 | 3.8 | ± 90° | octopus, crab, jellyfish |
 | Captain Barnacle, the pirate | ★★★ | 10 | 3.5 | ± 120° | key, anchor, hook |
-| Cosmo, the astronaut | ★★★ | 10 | 3.2 | any | crescent, alien antennae, satellite |
+| The Atelier, painting | ★★★ | 10 | 3.5 | ± 150° | paint splat, palette knife |
+| Skull Island, treasure map | ★★★ | 10 | 3.3 | any | whirlpool spiral, palm tree |
+| Cosmo, the astronaut | ★★★ | 10 | 3.2 | any | crescent, alien antennae |
+| Contour Valley, topographic | ★★★★ | 10 | 3.0 | any | lakes and an isle with almost-round, irregular outlines |
 | Rex, the dinosaur | ★★★★ | 10 | 2.8 | any | pterodactyl, dragonfly, footprint |
-| Old Tock, the grandfather clock | ★★★★★ | 10 | 2.3 | any | clock hands, spring, gears, hourglass |
+| Atom Lab, atomic | ★★★★ | 10 | 2.6 | any | atom, DNA strand, radiation sign |
+| Old Tock, the grandfather clock | ★★★★★ | 10 | 2.3 | any | clock hands, spring, gears |
+| Gear Works, machinery | ★★★★★ | 10 | 2.2 | any | threaded bolt, 16-tooth gear, crankshaft, spark plug |
 
 A board is a picture plus a list of parts. Each part is the piece of the picture inside its
 outline, and its cavity is drawn from the distance field (metal rim, lit walls, dark floor).
@@ -92,7 +99,8 @@ npm test
 The tests load the game logic straight from `operation-the-game.html` and check the
 distance field, the cavity geometry and the physics (a steady hand seats every part, a
 rotated part touches, breath and gasp, level ordering) on every board, plus the board
-layouts (parts inside the frame, cavities not overlapping, parts fitting their tray slot).
+layouts (parts inside the frame, cavities not overlapping, parts fitting their tray slot,
+no part shape falling apart into pieces).
 
 ## License
 

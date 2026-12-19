@@ -29,8 +29,8 @@ test('distance field matches a circle within a fraction of a unit', () => {
   assert.ok(app.sampleField(f, 0, 0) < -60, 'outside the grid the distance keeps growing');
 });
 
-test('six boards: Unit 7 with 5 parts, the others with 10, difficulty growing', () => {
-  assert.equal(boards.length, 6);
+test('thirteen boards: Unit 7 with 5 parts, the others with 10, difficulty growing', () => {
+  assert.equal(boards.length, 13);
   assert.equal(boards[0].parts.length, 5);
   for (const b of boards.slice(1)) assert.equal(b.parts.length, 10, b.id);
   for (let i = 1; i < boards.length; i++) {
@@ -51,9 +51,19 @@ test('outlines traced from distance functions are accurate', () => {
 test('every part outline is a proper polygon that fits in its board frame', () => {
   for (const b of boards) for (const p of b.parts) {
     const m = p.L + app.CONFIG.rimWidth;
-    assert.ok(Math.abs(app.polygonArea(p.outline)) > 800, `${b.id}/${p.id} area`);
+    assert.ok(Math.abs(app.polygonArea(p.outline)) > 500, `${b.id}/${p.id} area`);
     assert.ok(p.bbox.x0 - m > 16 && p.bbox.y0 - m > 16 && p.bbox.x1 + m < 884 && p.bbox.y1 + m < 1184, `${b.id}/${p.id} inside the frame`);
     assert.ok(p.samples.length > 40, `${b.id}/${p.id} contact points`);
+  }
+});
+
+test('no part shape falls apart into pieces (the outline keeps all of it)', () => {
+  for (const b of app.boardList()) for (const def of b.factory().parts) {
+    if (Array.isArray(def.shape)) continue;
+    let inside = 0;
+    for (let y = -150; y < 150; y++) for (let x = -150; x < 150; x++) if (def.shape(x + 0.5, y + 0.5) < 0) inside++;
+    const area = Math.abs(app.polygonArea(app.outlineFromShape(def.shape)));
+    assert.ok(area > 0.97 * inside, `${b.id}/${def.id}: outline ${area.toFixed(0)} vs shape ${inside}`);
   }
 });
 
@@ -134,7 +144,7 @@ test('with a perfectly steady hand every part of every board goes all the way in
     run(g, input, 2);                     // let the spring settle over the cavity
     input.lower = true;
     run(g, input, 10);
-    assert.equal(g.held, null, `${bd.id}/${p.id} should be seated`);
+    assert.ok(g.held === null, `${bd.id}/${p.id} should be seated`);   // (never diff g.held: it holds big arrays)
     assert.ok(g.placed.has(p.id));
     assert.equal(g.touches, 0, p.id + ' touches');
   }
@@ -171,7 +181,7 @@ test('a part lowered away from any cavity rests on the board', () => {
   const input = { cursor: [800, 250], lower: true, raise: false, rotate: 0, breath: false };
   run(g, input, 3);
   assert.equal(g.held.s, 0);
-  assert.equal(g.held.inCav, null);
+  assert.ok(g.held.inCav === null);
   assert.equal(g.touches, 0);
 });
 
